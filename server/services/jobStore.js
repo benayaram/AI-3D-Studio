@@ -4,7 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const WORKSPACE_ROOT = path.resolve(__dirname, '../../workspace');
+export const WORKSPACE_ROOT = process.env.VERCEL
+  ? '/tmp/auto3d-workspace'
+  : path.resolve(__dirname, '../../workspace');
 
 const jobEmitters = new Map();
 

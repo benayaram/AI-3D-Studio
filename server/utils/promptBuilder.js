@@ -3,13 +3,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CONTRACT_PATH = path.resolve(__dirname, '../../docs/TECHNICAL_CONTRACT.md');
+const DOCS_CONTRACT_PATH = path.resolve(__dirname, '../../docs/TECHNICAL_CONTRACT.md');
+const LOCAL_CONTRACT_PATH = path.resolve(__dirname, '../TECHNICAL_CONTRACT.md');
 
 let cachedContract = null;
 
 export async function getTechnicalContract() {
   if (!cachedContract) {
-    cachedContract = await fs.readFile(CONTRACT_PATH, 'utf-8');
+    try {
+      cachedContract = await fs.readFile(DOCS_CONTRACT_PATH, 'utf-8');
+    } catch {
+      cachedContract = await fs.readFile(LOCAL_CONTRACT_PATH, 'utf-8');
+    }
   }
   return cachedContract;
 }

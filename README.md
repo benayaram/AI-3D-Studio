@@ -36,6 +36,6 @@ npm run dev
 
 ## Architecture
 - `/docs` — `PRD.md`, `ARCHITECTURE.md`, and `TECHNICAL_CONTRACT.md`
-- `/server` — Express API, `@google/genai` scene/script/TTS services, headless Playwright deterministic renderer (`window.seekTo(t)`), and FFmpeg `atempo` auto-sync pipeline
+- `/server` — Express API (`/api/jobs`, `/api/cloud`, `/api/health`, `/workspace`), `@google/genai` scene/script/TTS services, headless Playwright deterministic renderer (`window.seekTo(t)`), and FFmpeg `atempo` auto-sync pipeline
 - `/client` — Vite + React 19 + Tailwind CSS minimalist studio dashboard
-- `/api` — Vercel Serverless Cloud Preview adapter (`GET /api/health`, `POST /api/cloud/scene`, `POST /api/cloud/script`, `POST /api/cloud/tts`)
+- `/api/index.js` & `vercel.json` — Single-project Vercel deployment serving `client/dist` and the Express API/Cloud Preview endpoints

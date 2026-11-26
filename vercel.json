@@ -6,11 +6,12 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": "docs/TECHNICAL_CONTRACT.md,server/services/geminiService.js,server/utils/promptBuilder.js"
+      "includeFiles": "server/**"
     }
   },
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/workspace/(.*)", "destination": "/api/index.js" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

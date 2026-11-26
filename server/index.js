@@ -5,6 +5,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import express from 'express';
 import { chromium } from 'playwright';
+import cloudRouter from './routes/cloud.js';
 import jobsRouter from './routes/jobs.js';
 import { checkMediaTools } from './services/ffmpegService.js';
 import { ensureWorkspaceRoot, WORKSPACE_ROOT } from './services/jobStore.js';
@@ -14,6 +15,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
+const isVercel = Boolean(process.env.VERCEL);
 
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
@@ -32,21 +34,27 @@ app.use(
 );
 
 app.get('/api/health', async (_req, res) => {
-  const media = await checkMediaTools();
+  let media = { ffmpeg: false, ffprobe: false };
   let playwrightReady = false;
-  try {
-    const execPath = chromium.executablePath();
-    await fs.access(execPath);
-    playwrightReady = true;
-  } catch {
-    playwrightReady = false;
+
+  if (!isVercel) {
+    media = await checkMediaTools();
+    try {
+      const execPath = chromium.executablePath();
+      await fs.access(execPath);
+      playwrightReady = true;
+    } catch {
+      playwrightReady = false;
+    }
   }
+
+  const localRender = !isVercel && media.ffmpeg && media.ffprobe && playwrightReady;
 
   res.json({
     ok: true,
-    mode: 'local',
+    mode: localRender ? 'local' : 'cloud',
     capabilities: {
-      localRender: media.ffmpeg && media.ffprobe && playwrightReady,
+      localRender,
       ffmpeg: media.ffmpeg,
       ffprobe: media.ffprobe,
       playwright: playwrightReady,
@@ -60,21 +68,24 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 
+app.use('/api/cloud', cloudRouter);
 app.use('/api/jobs', jobsRouter);
 
-// Serve built frontend in production if client/dist exists
-const clientDist = path.resolve(__dirname, '../client/dist');
-try {
-  await fs.access(clientDist);
-  app.use(express.static(clientDist));
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/workspace/')) {
-      return next();
-    }
-    res.sendFile(path.join(clientDist, 'index.html'));
-  });
-} catch {
-  // Dev mode runs Vite separately
+// Serve built frontend locally in single-server production mode (Vercel routes client separately)
+if (!isVercel) {
+  const clientDist = path.resolve(__dirname, '../client/dist');
+  try {
+    await fs.access(clientDist);
+    app.use(express.static(clientDist));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/workspace/')) {
+        return next();
+      }
+      res.sendFile(path.join(clientDist, 'index.html'));
+    });
+  } catch {
+    // Dev mode runs Vite separately
+  }
 }
 
 app.use((err, _req, res, _next) => {
@@ -82,6 +93,10 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: err.message || 'Internal server error' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Auto3D Studio server listening on http://localhost:${PORT}`);
-});
+if (!isVercel) {
+  app.listen(PORT, () => {
+    console.log(`Auto3D Studio server listening on http://localhost:${PORT}`);
+  });
+}
+
+export default app;
