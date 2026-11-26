@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { ASPECT_RATIOS, resolveAspectRatio } from '../config/studioOptions.js';
 
 export async function renderSceneFrames({
   sceneUrl,
@@ -13,10 +14,8 @@ export async function renderSceneFrames({
   await fs.rm(framesDir, { recursive: true, force: true });
   await fs.mkdir(framesDir, { recursive: true });
 
-  const viewport =
-    aspectRatio === '9:16'
-      ? { width: 1080, height: 1920 }
-      : { width: 1920, height: 1080 };
+  const ratioSpec = ASPECT_RATIOS[resolveAspectRatio(aspectRatio)];
+  const viewport = { width: ratioSpec.width, height: ratioSpec.height };
 
   const totalFrames = Math.max(1, Math.round(duration * fps));
   let browser;

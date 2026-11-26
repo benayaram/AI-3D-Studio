@@ -5,6 +5,11 @@ import PreviewPane from './components/PreviewPane.jsx';
 import ProgressBar from './components/ProgressBar.jsx';
 import PromptForm from './components/PromptForm.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
+import {
+  DEFAULT_HTML_MODEL,
+  DEFAULT_SCRIPT_MODEL,
+  DEFAULT_TTS_MODEL,
+} from './config/studioOptions.js';
 
 const DEFAULT_FORM = {
   subject: '1948 Land Rover Defender',
@@ -14,7 +19,11 @@ const DEFAULT_FORM = {
   aspectRatio: '9:16',
   fps: 30,
   voice: 'Charon',
-  htmlModel: 'gemini-2.5-pro',
+  htmlModel: DEFAULT_HTML_MODEL,
+  scriptModel: DEFAULT_SCRIPT_MODEL,
+  ttsModel: DEFAULT_TTS_MODEL,
+  scriptMode: 'auto',
+  customScript: '',
 };
 
 function base64ToBlobUrl(base64, mimeType) {
@@ -156,7 +165,11 @@ export default function App() {
         aspectRatio: hydrated.aspectRatio,
         fps: hydrated.fps,
         voice: hydrated.voice,
-        htmlModel: hydrated.htmlModel || 'gemini-2.5-pro',
+        htmlModel: hydrated.htmlModel || DEFAULT_HTML_MODEL,
+        scriptModel: hydrated.scriptModel || DEFAULT_SCRIPT_MODEL,
+        ttsModel: hydrated.ttsModel || DEFAULT_TTS_MODEL,
+        scriptMode: hydrated.scriptMode || 'auto',
+        customScript: hydrated.scriptMode === 'custom' ? hydrated.script || '' : '',
       });
       if (hydrated.assets?.videoUrl) {
         setActiveTab('video');
@@ -219,14 +232,23 @@ export default function App() {
         stages: { ...prev.stages, html_gen: 'done', script_gen: 'active' },
       }));
 
-      const scriptRes = await fetch(`${apiBase}/api/cloud/script`, {
-        method: 'POST',
-        headers: buildHeaders(),
-        body: JSON.stringify(form),
-      });
-      const scriptData = await scriptRes.json();
-      if (!scriptRes.ok) throw new Error(scriptData.error || 'Script generation failed.');
-      setScriptDraft(scriptData.script);
+      const useCustomScript = form.scriptMode === 'custom' && form.customScript.trim();
+      let finalScript = '';
+
+      if (useCustomScript) {
+        finalScript = form.customScript.trim();
+        setScriptDraft(finalScript);
+      } else {
+        const scriptRes = await fetch(`${apiBase}/api/cloud/script`, {
+          method: 'POST',
+          headers: buildHeaders(),
+          body: JSON.stringify(form),
+        });
+        const scriptData = await scriptRes.json();
+        if (!scriptRes.ok) throw new Error(scriptData.error || 'Script generation failed.');
+        finalScript = scriptData.script;
+        setScriptDraft(finalScript);
+      }
 
       setActiveJob((prev) => ({
         ...prev,
@@ -237,7 +259,11 @@ export default function App() {
       const ttsRes = await fetch(`${apiBase}/api/cloud/tts`, {
         method: 'POST',
         headers: buildHeaders(),
-        body: JSON.stringify({ script: scriptData.script, voice: form.voice }),
+        body: JSON.stringify({
+          script: finalScript,
+          voice: form.voice,
+          ttsModel: form.ttsModel,
+        }),
       });
       const ttsData = await ttsRes.json();
       if (!ttsRes.ok) throw new Error(ttsData.error || 'TTS failed.');
@@ -267,7 +293,7 @@ export default function App() {
     setCloudSceneHtml('');
     setCloudAudioUrl('');
     setCloudVideoUrl('');
-    setScriptDraft('');
+    setScriptDraft(form.scriptMode === 'custom' ? form.customScript.trim() : '');
 
     try {
       const res = await fetch(`${apiBase}/api/jobs`, {
@@ -325,7 +351,11 @@ export default function App() {
         const ttsRes = await fetch(`${apiBase}/api/cloud/tts`, {
           method: 'POST',
           headers: buildHeaders(),
-          body: JSON.stringify({ script: scriptDraft, voice: form.voice }),
+          body: JSON.stringify({
+            script: scriptDraft,
+            voice: form.voice,
+            ttsModel: form.ttsModel,
+          }),
         });
         const ttsData = await ttsRes.json();
         if (!ttsRes.ok) throw new Error(ttsData.error || 'TTS failed.');
@@ -345,7 +375,11 @@ export default function App() {
     const res = await fetch(`${apiBase}/api/jobs/${activeJob.id}/tts`, {
       method: 'POST',
       headers: buildHeaders(),
-      body: JSON.stringify({ script: scriptDraft, voice: form.voice }),
+      body: JSON.stringify({
+        script: scriptDraft,
+        voice: form.voice,
+        ttsModel: form.ttsModel,
+      }),
     });
     if (res.ok) {
       subscribeToJobEvents(activeJob.id);
@@ -465,7 +499,7 @@ export default function App() {
                 Auto3D Studio
               </h1>
               <p className="hidden text-[11px] text-slate-500 sm:block">
-                Gemini 3D Scene Gen · Gemini 2.5 TTS · Playwright Renderer · FFmpeg Sync
+                Gemini 3D Scene Gen · Gemini 3.8 TTS · Playwright Renderer · FFmpeg Sync
               </p>
             </div>
           </div>

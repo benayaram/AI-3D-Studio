@@ -4,7 +4,7 @@ import { CheckCircle2, Circle, Loader2, XCircle } from 'lucide-react';
 const STAGES = [
   { key: 'html_gen', label: '1. Three.js HTML Gen' },
   { key: 'script_gen', label: '2. Narration Script' },
-  { key: 'tts_audio', label: '3. Gemini 2.5 TTS Audio' },
+  { key: 'tts_audio', label: '3. Gemini 3.8 TTS Audio' },
   { key: 'frame_capture', label: '4. Frame Capture' },
   { key: 'ffmpeg_mux', label: '5. FFmpeg Audio Sync' },
 ];

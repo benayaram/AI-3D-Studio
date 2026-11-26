@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Volume2,
 } from 'lucide-react';
+import { ASPECT_RATIO_META } from '../config/studioOptions.js';
 
 const TABS = [
   { id: 'scene', label: 'Live 3D Scene', icon: Box },
@@ -183,10 +184,11 @@ export default function PreviewPane({
                   </pre>
                 ) : (
                   <div
+                    style={{ aspectRatio: aspectRatio.replace(':', ' / ') }}
                     className={`relative overflow-hidden rounded-lg border border-slate-200 bg-slate-900 shadow-sm ${
-                      aspectRatio === '9:16'
-                        ? 'aspect-[9/16] h-full max-h-[62vh]'
-                        : 'aspect-video w-full max-w-4xl'
+                      ASPECT_RATIO_META[aspectRatio]?.isPortrait || aspectRatio === '1:1'
+                        ? 'h-full max-h-[62vh] max-w-full'
+                        : 'w-full max-w-4xl max-h-[62vh]'
                     }`}
                   >
                     <iframe
@@ -270,7 +272,7 @@ export default function PreviewPane({
               </h3>
               <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
                 Configure a subject on the left and click <strong>Generate Scene &amp; Script</strong>{' '}
-                to build a deterministic Three.js construction animation with matching Gemini 2.5 TTS narration.
+                to build a deterministic Three.js construction animation with matching Gemini 3.8 TTS narration.
               </p>
             </div>
           )}

@@ -3,6 +3,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import express from 'express';
 import {
+  ALLOWED_RATIOS,
+  ALLOWED_VOICES,
+  DEFAULT_HTML_MODEL,
+  DEFAULT_SCRIPT_MODEL,
+  DEFAULT_TTS_MODEL,
+  resolveAspectRatio,
+} from '../config/studioOptions.js';
+import {
   generateSceneHtml,
   generateScript,
   generateTTS,
@@ -22,9 +30,6 @@ import {
 } from '../services/jobStore.js';
 
 const router = express.Router();
-
-const ALLOWED_VOICES = new Set(['Charon', 'Puck', 'Kore', 'Fenrir']);
-const ALLOWED_RATIOS = new Set(['9:16', '16:9']);
 
 function sanitizeId(rawId) {
   if (!/^[a-zA-Z0-9_-]+$/.test(rawId)) {
@@ -162,16 +167,26 @@ router.post('/', async (req, res, next) => {
       fps = 30,
       voice = 'Charon',
       htmlModel,
+      scriptModel,
+      ttsModel,
+      customScript = '',
+      scriptMode,
     } = req.body || {};
 
     if (!subject || typeof subject !== 'string' || !subject.trim()) {
       return res.status(400).json({ error: 'Subject is required.' });
     }
 
+    const trimmedCustomScript = typeof customScript === 'string' ? customScript.trim() : '';
+    const useCustomScript = Boolean(trimmedCustomScript) && scriptMode !== 'auto';
+
     const cleanDuration = Math.min(60, Math.max(15, Number(duration) || 30));
-    const cleanRatio = ALLOWED_RATIOS.has(aspectRatio) ? aspectRatio : '9:16';
+    const cleanRatio = resolveAspectRatio(aspectRatio);
     const cleanFps = Number(fps) === 60 ? 60 : 30;
     const cleanVoice = ALLOWED_VOICES.has(voice) ? voice : 'Charon';
+    const resolvedHtmlModel = htmlModel || process.env.GEMINI_HTML_MODEL || DEFAULT_HTML_MODEL;
+    const resolvedScriptModel = scriptModel || process.env.GEMINI_SCRIPT_MODEL || DEFAULT_SCRIPT_MODEL;
+    const resolvedTtsModel = ttsModel || process.env.GEMINI_TTS_MODEL || DEFAULT_TTS_MODEL;
     const apiKey = req.get('x-gemini-api-key') || undefined;
 
     const jobId = `job_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
@@ -186,7 +201,10 @@ router.post('/', async (req, res, next) => {
       aspectRatio: cleanRatio,
       fps: cleanFps,
       voice: cleanVoice,
-      htmlModel: htmlModel || process.env.GEMINI_HTML_MODEL || 'gemini-2.5-pro',
+      htmlModel: resolvedHtmlModel,
+      scriptModel: resolvedScriptModel,
+      ttsModel: resolvedTtsModel,
+      scriptMode: useCustomScript ? 'custom' : 'auto',
       status: 'generating',
       currentStage: 'html_gen',
       error: null,
@@ -205,13 +223,27 @@ router.post('/', async (req, res, next) => {
       createdAt: new Date().toISOString(),
     };
 
+    if (useCustomScript) {
+      await fs.writeFile(path.join(jobDir, 'script.txt'), trimmedCustomScript, 'utf-8');
+    }
+
     const created = await writeJobMetadata(jobId, initialMeta);
-    res.status(201).json({ job: { ...created, script: '', assets: buildAssetUrls(jobId) } });
+    res.status(201).json({
+      job: {
+        ...created,
+        script: useCustomScript ? trimmedCustomScript : '',
+        assets: buildAssetUrls(jobId),
+      },
+    });
 
     // Execute Stage 1 -> 3 in background so SSE streams live updates
     (async () => {
       try {
-        emitJobUpdate(jobId, { ...created, script: '', assets: buildAssetUrls(jobId) });
+        emitJobUpdate(jobId, {
+          ...created,
+          script: useCustomScript ? trimmedCustomScript : '',
+          assets: buildAssetUrls(jobId),
+        });
 
         // Stage 1: HTML Gen
         const sceneHtml = await generateSceneHtml({
@@ -219,35 +251,46 @@ router.post('/', async (req, res, next) => {
           details: initialMeta.details,
           duration: cleanDuration,
           aspectRatio: cleanRatio,
+          customScript: useCustomScript ? trimmedCustomScript : undefined,
           model: initialMeta.htmlModel,
           apiKey,
         });
         await fs.writeFile(path.join(jobDir, 'scene.html'), sceneHtml, 'utf-8');
 
-        await updateAndEmit(jobId, {
-          currentStage: 'script_gen',
-          stages: { html_gen: 'done', script_gen: 'active' },
-        });
+        let script = trimmedCustomScript;
+        if (useCustomScript) {
+          await updateAndEmit(jobId, {
+            currentStage: 'tts_audio',
+            stages: { html_gen: 'done', script_gen: 'done', tts_audio: 'active' },
+          });
+        } else {
+          await updateAndEmit(jobId, {
+            currentStage: 'script_gen',
+            stages: { html_gen: 'done', script_gen: 'active' },
+          });
 
-        // Stage 2: Script Gen
-        const script = await generateScript({
-          subject: initialMeta.subject,
-          details: initialMeta.details,
-          duration: cleanDuration,
-          apiKey,
-        });
-        await fs.writeFile(path.join(jobDir, 'script.txt'), script, 'utf-8');
+          // Stage 2: Script Gen
+          script = await generateScript({
+            subject: initialMeta.subject,
+            details: initialMeta.details,
+            duration: cleanDuration,
+            model: initialMeta.scriptModel,
+            apiKey,
+          });
+          await fs.writeFile(path.join(jobDir, 'script.txt'), script, 'utf-8');
 
-        await updateAndEmit(jobId, {
-          currentStage: 'tts_audio',
-          stages: { script_gen: 'done', tts_audio: 'active' },
-        });
+          await updateAndEmit(jobId, {
+            currentStage: 'tts_audio',
+            stages: { script_gen: 'done', tts_audio: 'active' },
+          });
+        }
 
         // Stage 3: TTS Audio
         await generateTTS({
           script,
           voiceName: cleanVoice,
           outPath: path.join(jobDir, 'voiceover.wav'),
+          model: initialMeta.ttsModel,
           apiKey,
         });
 
@@ -301,6 +344,10 @@ router.post('/:id/scene', async (req, res, next) => {
           details: meta.details,
           duration: meta.duration,
           aspectRatio: meta.aspectRatio,
+          customScript:
+            meta.scriptMode === 'custom'
+              ? await fs.readFile(path.join(jobDir, 'script.txt'), 'utf-8').catch(() => undefined)
+              : undefined,
           model: htmlModel,
           apiKey,
         });
@@ -337,12 +384,14 @@ router.post('/:id/tts', async (req, res, next) => {
         : await fs.readFile(path.join(jobDir, 'script.txt'), 'utf-8');
 
     const nextVoice = ALLOWED_VOICES.has(req.body?.voice) ? req.body.voice : meta.voice;
+    const nextTtsModel = req.body?.ttsModel || meta.ttsModel || DEFAULT_TTS_MODEL;
 
     await fs.writeFile(path.join(jobDir, 'script.txt'), nextScript, 'utf-8');
     await updateAndEmit(jobId, {
       status: 'generating',
       currentStage: 'tts_audio',
       voice: nextVoice,
+      ttsModel: nextTtsModel,
       error: null,
       stages: { tts_audio: 'active' },
     });
@@ -356,6 +405,7 @@ router.post('/:id/tts', async (req, res, next) => {
           script: nextScript,
           voiceName: nextVoice,
           outPath: audioPath,
+          model: nextTtsModel,
           apiKey,
         });
 

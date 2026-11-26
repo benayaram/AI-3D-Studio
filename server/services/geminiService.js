@@ -1,6 +1,19 @@
 import fs from 'node:fs/promises';
 import { GoogleGenAI } from '@google/genai';
-import { buildScenePrompt, buildScriptPrompt } from '../utils/promptBuilder.js';
+import {
+  DEFAULT_HTML_MODEL,
+  DEFAULT_IMAGE_MODEL,
+  DEFAULT_SCRIPT_MODEL,
+  DEFAULT_TTS_MODEL,
+  IMAGE_ASPECT_RATIO_MAP,
+  resolveAspectRatio,
+} from '../config/studioOptions.js';
+import {
+  buildMetadataPrompt,
+  buildScenePrompt,
+  buildScriptPrompt,
+  buildThumbnailPrompt,
+} from '../utils/promptBuilder.js';
 
 function getClient(apiKeyOverride) {
   const apiKey = (apiKeyOverride || process.env.GEMINI_API_KEY || '').trim();
@@ -82,12 +95,19 @@ export async function generateSceneHtml({
   details,
   duration,
   aspectRatio,
+  customScript,
   model,
   apiKey,
 }) {
   const ai = getClient(apiKey);
-  const resolvedModel = model || process.env.GEMINI_HTML_MODEL || 'gemini-2.5-pro';
-  const prompt = await buildScenePrompt({ subject, details, duration, aspectRatio });
+  const resolvedModel = model || process.env.GEMINI_HTML_MODEL || DEFAULT_HTML_MODEL;
+  const prompt = await buildScenePrompt({
+    subject,
+    details,
+    duration,
+    aspectRatio,
+    customScript,
+  });
 
   const response = await ai.models.generateContent({
     model: resolvedModel,
@@ -103,7 +123,7 @@ export async function generateSceneHtml({
 
 export async function generateScript({ subject, details, duration, model, apiKey }) {
   const ai = getClient(apiKey);
-  const resolvedModel = model || process.env.GEMINI_SCRIPT_MODEL || 'gemini-2.5-flash';
+  const resolvedModel = model || process.env.GEMINI_SCRIPT_MODEL || DEFAULT_SCRIPT_MODEL;
   const prompt = buildScriptPrompt({ subject, details, duration });
 
   const response = await ai.models.generateContent({
@@ -125,7 +145,7 @@ export async function generateScript({ subject, details, duration, model, apiKey
 
 export async function generateTTS({ script, voiceName = 'Charon', outPath, model, apiKey }) {
   const ai = getClient(apiKey);
-  const resolvedModel = model || process.env.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts';
+  const resolvedModel = model || process.env.GEMINI_TTS_MODEL || DEFAULT_TTS_MODEL;
 
   const response = await ai.models.generateContent({
     model: resolvedModel,
@@ -172,4 +192,95 @@ export async function generateTTS({ script, voiceName = 'Charon', outPath, model
   }
 
   return wavBuffer;
+}
+
+export async function generateMetadata({
+  subject,
+  details,
+  duration,
+  aspectRatio,
+  script,
+  model,
+  apiKey,
+}) {
+  const ai = getClient(apiKey);
+  const resolvedModel = model || process.env.GEMINI_SCRIPT_MODEL || DEFAULT_SCRIPT_MODEL;
+  const prompt = buildMetadataPrompt({ subject, details, duration, aspectRatio, script });
+
+  const response = await ai.models.generateContent({
+    model: resolvedModel,
+    contents: prompt,
+    config: {
+      responseMimeType: 'application/json',
+    },
+  });
+
+  const raw = extractText(response)
+    .replace(/^```(?:json|JSON)?\s*\r?\n?/, '')
+    .replace(/\r?\n?```\s*$/, '')
+    .trim();
+
+  if (!raw) {
+    throw new Error('Gemini returned empty SEO metadata.');
+  }
+
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(raw.slice(start, end + 1));
+    }
+    throw new Error('Failed to parse generated SEO metadata JSON.');
+  }
+}
+
+export async function generateThumbnail({
+  subject,
+  details,
+  customPrompt,
+  overlayText,
+  aspectRatio = '16:9',
+  model,
+  outPath,
+  apiKey,
+}) {
+  const ai = getClient(apiKey);
+  const resolvedModel = model || process.env.GEMINI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL;
+  const safeRatio = resolveAspectRatio(aspectRatio);
+  const imageAspectRatio = IMAGE_ASPECT_RATIO_MAP[safeRatio] || '16:9';
+  const prompt = buildThumbnailPrompt({
+    subject,
+    details,
+    customPrompt,
+    overlayText,
+    aspectRatio: safeRatio,
+  });
+
+  const response = await ai.models.generateContent({
+    model: resolvedModel,
+    contents: prompt,
+    config: {
+      responseModalities: ['IMAGE'],
+      imageConfig: {
+        aspectRatio: imageAspectRatio,
+      },
+    },
+  });
+
+  const parts = response?.candidates?.[0]?.content?.parts || [];
+  const imagePart = parts.find((p) => p.inlineData?.data);
+  if (!imagePart?.inlineData?.data) {
+    throw new Error('Gemini did not return thumbnail image data.');
+  }
+
+  const mimeType = imagePart.inlineData.mimeType || 'image/png';
+  const buffer = Buffer.from(imagePart.inlineData.data, 'base64');
+
+  if (outPath) {
+    await fs.writeFile(outPath, buffer);
+  }
+
+  return { buffer, mimeType };
 }

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ASPECT_RATIOS, resolveAspectRatio } from '../config/studioOptions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCS_CONTRACT_PATH = path.resolve(__dirname, '../../docs/TECHNICAL_CONTRACT.md');
@@ -19,13 +20,29 @@ export async function getTechnicalContract() {
   return cachedContract;
 }
 
-export async function buildScenePrompt({ subject, details, duration, aspectRatio }) {
+export async function buildScenePrompt({
+  subject,
+  details,
+  duration,
+  aspectRatio,
+  customScript,
+}) {
   const contract = await getTechnicalContract();
   const resolvedContract = contract.replace(/<DURATION_SECONDS>/g, String(duration));
-  const framingGuidance =
-    aspectRatio === '9:16'
-      ? 'Portrait 9:16 vertical framing (1080x1920): position camera distance and vertical composition so the entire 3D subject sits comfortably centered in a tall vertical viewport.'
-      : 'Landscape 16:9 widescreen framing (1920x1080): use balanced cinematic horizontal framing with rich depth.';
+  const safeRatio = resolveAspectRatio(aspectRatio);
+  const framingGuidance = ASPECT_RATIOS[safeRatio].guidance;
+
+  const scriptContext =
+    typeof customScript === 'string' && customScript.trim()
+      ? [
+          ``,
+          `NARRATION SCRIPT TO MATCH:`,
+          `Synchronize the 3D construction phases and pacing to complement this narration:`,
+          `"""`,
+          customScript.trim(),
+          `"""`,
+        ]
+      : [];
 
   return [
     `Create a visually stunning, museum-grade procedural 3D construction explainer animation in Three.js for the following subject:`,
@@ -34,6 +51,7 @@ export async function buildScenePrompt({ subject, details, duration, aspectRatio
     `ERA / STYLE DETAILS: ${details || 'Authentic period-accurate materials, crisp mechanical and architectural detailing'}`,
     `TARGET DURATION: ${duration} seconds`,
     `VIEWPORT ORIENTATION: ${framingGuidance}`,
+    ...scriptContext,
     ``,
     `ANIMATION & VISUAL DIRECTION:`,
     `- Show the subject being constructed piece-by-piece in 5 to 7 logical chronological phases across the ${duration}-second timeline.`,
@@ -63,4 +81,60 @@ export function buildScriptPrompt({ subject, details, duration }) {
     `- Output ONLY the plain spoken narration text.`,
     `- Do NOT include timestamps, stage directions, speaker labels, brackets, markdown formatting, bullet points, or quotation marks.`,
   ].join('\n');
+}
+
+export function buildMetadataPrompt({ subject, details, duration, aspectRatio, script }) {
+  const scriptBlock =
+    typeof script === 'string' && script.trim()
+      ? [`NARRATION SCRIPT:`, `"""`, script.trim(), `"""`, ``]
+      : [];
+
+  return [
+    `You are an expert video SEO strategist and social media growth copywriter.`,
+    `Generate a complete, high-CTR upload metadata pack for a ${duration}-second 3D construction explainer video (${aspectRatio} format).`,
+    ``,
+    `SUBJECT: ${subject}`,
+    `ERA / STYLE DETAILS: ${details || 'Engineering, craftsmanship, and 3D visual storytelling'}`,
+    ...scriptBlock,
+    `Return ONLY valid JSON matching this exact structure (no markdown fences):`,
+    `{`,
+    `  "youtube": {`,
+    `    "titles": ["3 distinct high-CTR SEO title options under 70 characters each"],`,
+    `    "description": "Engaging 2-3 paragraph YouTube SEO description with hook, key engineering details, call to action, and 5 relevant hashtags at the bottom",`,
+    `    "tags": ["12 to 15 comma-friendly SEO keyword tags"]`,
+    `  },`,
+    `  "shortsAndReels": {`,
+    `    "hookTitle": "Short punchy hook under 50 characters for Shorts/Reels/TikTok",`,
+    `    "caption": "Scroll-stopping vertical video caption with emoji and CTA",`,
+    `    "hashtags": ["#3danimation", "#engineering", "...8 to 12 niche hashtags"]`,
+    `  },`,
+    `  "whatsapp": {`,
+    `    "shareMessage": "Ready-to-forward WhatsApp message using *bold* highlights, short hook, and [Video Link] placeholder",`,
+    `    "statusCaption": "Short punchy WhatsApp Status caption under 140 characters"`,
+    `  },`,
+    `  "socialX": {`,
+    `    "post": "Concise LinkedIn / X post under 260 characters with 3-4 hashtags"`,
+    `  },`,
+    `  "thumbnailIdeas": {`,
+    `    "overlayText": "2 to 4 bold uppercase words for thumbnail text overlay",`,
+    `    "visualPrompt": "Detailed studio photography / 3D render art-direction prompt for generating a high-CTR thumbnail of this subject"`,
+    `  }`,
+    `}`,
+  ].join('\n');
+}
+
+export function buildThumbnailPrompt({ subject, details, customPrompt, overlayText, aspectRatio }) {
+  const basePrompt =
+    typeof customPrompt === 'string' && customPrompt.trim()
+      ? customPrompt.trim()
+      : `Dramatic museum-grade 3D architectural studio hero render of ${subject}. ${
+          details || 'Authentic period-accurate materials and crisp mechanical detailing.'
+        } Dramatic rim lighting, rich contrast, clean dark-to-warm studio backdrop, photorealistic PBR materials, ultra-sharp focal subject framed cleanly for a ${aspectRatio} video thumbnail.`;
+
+  const textDirective =
+    typeof overlayText === 'string' && overlayText.trim()
+      ? ` Include clean, bold, high-contrast editorial typography reading "${overlayText.trim()}" positioned neatly without obscuring the main subject.`
+      : ` Do not add any random text or watermarks.`;
+
+  return `${basePrompt}${textDirective}`;
 }

@@ -5,6 +5,11 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import express from 'express';
 import { chromium } from 'playwright';
+import {
+  DEFAULT_HTML_MODEL,
+  DEFAULT_SCRIPT_MODEL,
+  DEFAULT_TTS_MODEL,
+} from './config/studioOptions.js';
 import cloudRouter from './routes/cloud.js';
 import jobsRouter from './routes/jobs.js';
 import { checkMediaTools } from './services/ffmpegService.js';
@@ -61,9 +66,9 @@ app.get('/api/health', async (_req, res) => {
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     },
     models: {
-      html: process.env.GEMINI_HTML_MODEL || 'gemini-2.5-pro',
-      script: process.env.GEMINI_SCRIPT_MODEL || 'gemini-2.5-flash',
-      tts: process.env.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts',
+      html: process.env.GEMINI_HTML_MODEL || DEFAULT_HTML_MODEL,
+      script: process.env.GEMINI_SCRIPT_MODEL || DEFAULT_SCRIPT_MODEL,
+      tts: process.env.GEMINI_TTS_MODEL || DEFAULT_TTS_MODEL,
     },
   });
 });
