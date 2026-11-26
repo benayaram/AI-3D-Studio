@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm --prefix client install && npm --prefix client run build",
+  "outputDirectory": "client/dist",
+  "installCommand": "npm install --prefix server --omit=dev",
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 60,
+      "includeFiles": "docs/TECHNICAL_CONTRACT.md,server/services/geminiService.js,server/utils/promptBuilder.js"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

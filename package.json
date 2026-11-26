@@ -1,0 +1,15 @@
+{
+  "name": "auto3d-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Automated 3D Construction Video Pipeline: Gemini Code Gen + Gemini 2.5 TTS + Playwright 60 FPS Renderer + FFmpeg Auto-Sync",
+  "scripts": {
+    "dev": "concurrently -n SERVER,CLIENT -c blue,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
